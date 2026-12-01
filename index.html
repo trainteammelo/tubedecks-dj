@@ -185,6 +185,7 @@ const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),3500)};
 if(!/^https?:$/.test(location.protocol))$('#fileWarn').style.display='block';
+if(/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){const w=$('#fileWarn');w.style.display='block';w.style.background='#2b2410';w.style.borderColor='#ffd34d';w.innerHTML='<b>iPhone/iPad:</b> Apple only lets one YouTube video play at a time. To mix two songs, put YouTube on one deck and a music file from your device (tap <b>Load file</b>) on the other — or use a computer for two YouTube decks.'}
 setTimeout(()=>{if(!window.YT||!YT.Player||!D.A.ready){const w=$('#fileWarn');w.style.display='block';w.innerHTML='<b>YouTube couldn\'t load here.</b> This happens inside app previews and pages opened from your Files app. Open the hosted link in Chrome instead. Files from your device still work.'}},9000);
 
 const IDS=['A','B'],ROLLS=[.25,.5,1,2],ROLL_LBL=['¼','½','1','2'];
