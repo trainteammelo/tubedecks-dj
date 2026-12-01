@@ -243,12 +243,13 @@ function detectBPM(ch,sr){const hop=Math.round(sr/200),n=Math.floor(Math.min(ch.
   let best=0,bb=0;for(let bpm=80;bpm<=170;bpm+=.25){const lag=12000/bpm,l=Math.floor(lag),f=lag-l;let c=0;for(let i=0;i+l+1<n;i++)c+=env[i]*(env[i+l]*(1-f)+env[i+l+1]*f);if(c>best){best=c;bb=bpm}}return bb}
 
 /* ---------- unified deck engine ---------- */
+function ytPause(d,keep){d.selfPause=performance.now();if(!keep)d.want=false;d.p.pauseVideo()}
 const dirNeg=d=>d.rev!==d.censor;
 const rateOf=d=>clamp(1+d.fader*d.range+d.nudge+d.bend,.25,2);
 const E={
   playing:d=>d.src==='file'?d.fplay:(d.state===1||d.state===3),
-  play(d){if(d.src==='file'){post(d,{play:true});d.fplay=true;audio()}else if(d.vid)d.p.playVideo()},
-  pause(d){if(d.src==='file'){post(d,{play:false});d.fplay=false}else if(d.vid)d.p.pauseVideo()},
+  play(d){if(d.src==='file'){post(d,{play:true});d.fplay=true;audio()}else if(d.vid){d.want=true;d.p.playVideo()}},
+  pause(d){if(d.src==='file'){post(d,{play:false});d.fplay=false}else if(d.vid)ytPause(d)},
   time(d){if(!d.vid)return 0;if(d.src==='file')return clamp(d.fpos+(performance.now()-d.fposT)/1000*d.fcur,0,d.fdur);return d.ready?d.p.getCurrentTime()||0:0},
   dur:d=>!d.vid?0:d.src==='file'?d.fdur:(d.ready?d.p.getDuration()||0:0),
   seek(d,t){if(!d.vid)return;t=clamp(t,0,Math.max(0,E.dur(d)-.05));if(d.src==='file'){post(d,{seek:t});d.fpos=t;d.fposT=performance.now()}else d.p.seekTo(t,true)},
@@ -267,7 +268,7 @@ function loadYT(id,vid,title){const d=D[id];if(!d.ready)return toast('YouTube pl
 async function loadFile(id,file){const d=D[id];if(busyLoad(id))return;
   try{toast(`Decoding ${file.name}…`);await deckNode(d);const buf=await ctx.decodeAudioData(await file.arrayBuffer());
     const L=buf.getChannelData(0).slice(),R=(buf.numberOfChannels>1?buf.getChannelData(1):buf.getChannelData(0)).slice();
-    if(d.src==='yt'&&d.ready)d.p.pauseVideo();
+    if(d.src==='yt'&&d.ready)ytPause(d);
     const key='file:'+file.name+':'+file.size;resetDeck(d,key);d.src='file';d.fdur=buf.duration;d.fpos=d.cue;d.fposT=performance.now();d.fplay=false;d.fcur=0;
     if(!d.bpm){const b=detectBPM(L,buf.sampleRate);if(b){d.bpm=b;d.bpmAuto=true}}
     post(d,{buf:[L,R],sr:buf.sampleRate,play:false,loop:null,scr:null,seek:d.cue},[L.buffer,R.buffer]);
@@ -280,7 +281,7 @@ IDS.forEach(id=>$('#file'+id).onchange=e=>{const f=e.target.files[0];if(f){addFi
 /* ---------- scratch, hold, jog ---------- */
 function hold(d,p){if(!d.vid)return;if(p===d.held)return;d.held=p;$('#jog'+d.id).classList.toggle('held',p);
   if(d.src==='file'){d.scrAcc=0;d.scrVel=0;post(d,{scr:p?0:null});d.sentScr=p?0:null;audio()}
-  else if(p){d.ytWas=E.playing(d);if(d.ytWas)d.p.pauseVideo()}else if(d.ytWas){d.p.playVideo();d.ytWas=false}}
+  else if(p){d.ytWas=E.playing(d);if(d.ytWas)ytPause(d,true)}else if(d.ytWas){d.p.playVideo();d.ytWas=false}}
 function jog(d,revs){if(!d.vid)return;
   if(SHIFT){E.seek(d,E.time(d)+revs*16);return}
   if(d.held){d.scrAcc+=revs;return}
@@ -317,8 +318,8 @@ IDS.forEach(id=>{const d=D[id],o=D[id==='A'?'B':'A'],L=`Deck ${id} · `;
   btn(id+'.jogTouch',L+'Jog touch (grab record)',p=>hold(d,p),()=>d.held);
   btn(id+'.rev',L+'Reverse on/off',p=>{if(p&&d.vid)d.rev=!d.rev},()=>d.rev);
   btn(id+'.censor',L+'Censor (hold reverse, slip)',p=>{if(!d.vid)return;if(p){if(!E.playing(d))return;d.slip={pos:E.time(d),t0:performance.now(),r:E.actual(d)*(d.rev?-1:1)};d.censor=true}else if(d.censor){d.censor=false;const s=d.slip;E.seek(d,s.pos+(performance.now()-s.t0)/1000*s.r);d.slip=null}},()=>d.censor);
-  btn(id+'.brake',L+'Brake stop',p=>{if(!p||!d.vid||!E.playing(d))return;if(d.src==='file'){post(d,{play:false,slew:.00004});d.fplay=false}else{let k=0;const st=[.75,.5,.25];const go=()=>{if(k<3){d.p.setPlaybackRate(st[k++]);setTimeout(go,130)}else{d.p.pauseVideo();d.sentRate=NaN}};go()}});
-  btn(id+'.spin',L+'Spinback',p=>{if(!p||!d.vid||!E.playing(d))return;if(d.src==='file'){post(d,{scr:-4});setTimeout(()=>{post(d,{scr:null,play:false,slew:.00006});d.fplay=false},90)}else{E.seek(d,E.time(d)-1.2);setTimeout(()=>d.p.pauseVideo(),120)}});
+  btn(id+'.brake',L+'Brake stop',p=>{if(!p||!d.vid||!E.playing(d))return;if(d.src==='file'){post(d,{play:false,slew:.00004});d.fplay=false}else{let k=0;const st=[.75,.5,.25];const go=()=>{if(k<3){d.p.setPlaybackRate(st[k++]);setTimeout(go,130)}else{ytPause(d);d.sentRate=NaN}};go()}});
+  btn(id+'.spin',L+'Spinback',p=>{if(!p||!d.vid||!E.playing(d))return;if(d.src==='file'){post(d,{scr:-4});setTimeout(()=>{post(d,{scr:null,play:false,slew:.00006});d.fplay=false},90)}else{E.seek(d,E.time(d)-1.2);setTimeout(()=>ytPause(d),120)}});
   btn(id+'.load',L+'Load selected track',p=>{if(p)loadItem(id,ALL()[sel])});
   fad(id+'.tempo',L+'Tempo fader',x=>{d.fader=x*2-1;syncUI()});
   fad(id+'.vol',L+'Volume fader',x=>{d.vol=x;syncUI()});
@@ -458,7 +459,10 @@ function showRec(blob,audioOnly){if(recURL)URL.revokeObjectURL(recURL);recURL=UR
 window.onYouTubeIframeAPIReady=()=>IDS.forEach(id=>{const d=D[id];
   d.p=new YT.Player('yt'+id,{width:'100%',height:'100%',playerVars:{playsinline:1,controls:0,disablekb:1,rel:0,iv_load_policy:3,origin:location.origin},
     events:{onReady:()=>{d.ready=true},
-      onStateChange:e=>{d.state=e.data;if(d.src!=='yt')return;const vd=d.p.getVideoData?.();if(vd?.title&&d.vid){d.title=vd.title;$('#ttl'+id).textContent=vd.title;addLib(d.vid,vd.title)}if(e.data===0)setLoop(d,null)},
+      onStateChange:e=>{d.state=e.data;if(d.src!=='yt')return;const vd=d.p.getVideoData?.();if(vd?.title&&d.vid){d.title=vd.title;$('#ttl'+id).textContent=vd.title;addLib(d.vid,vd.title)}if(e.data===0){setLoop(d,null);d.want=false}
+        if(e.data===2&&d.want&&!d.held&&performance.now()-(d.selfPause||0)>500){const n=performance.now();d.forced=(d.forced||[]).filter(x=>n-x<6000);d.forced.push(n);
+          if(d.forced.length<4)setTimeout(()=>{if(d.want&&d.src==='yt')d.p.playVideo()},120);
+          else{d.want=false;toast(`This browser only lets one YouTube video play at a time (common on phones). Use a computer, or put a music file from your device on deck ${id}.`)}}},
       onError:e=>toast(`Deck ${id}: YouTube won't play this one here (error ${e.data}${e.data===101||e.data===150?' — owner disabled embedding':''})`)}})});
 
 /* ---------- main loop ---------- */
